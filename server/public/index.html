@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คุณภาพไซต์งาน - ระบบหลังบ้าน</title>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<style>
+  :root { --pri:#0f6b5c; --pri2:#e6f2ef; --bg:#f4f6f5; --line:#dfe5e3; --txt:#1d2b28; --mut:#67756f; --red:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Sarabun","Leelawadee UI","Tahoma",sans-serif; background:var(--bg); color:var(--txt); font-size:15px; }
+  button { font:inherit; cursor:pointer; border:0; border-radius:8px; padding:8px 14px; background:var(--pri); color:#fff; }
+  button.sec { background:#fff; color:var(--txt); border:1px solid var(--line); }
+  button.danger { background:#fff; color:var(--red); border:1px solid #f0c9c4; }
+  button:disabled { opacity:.5; cursor:default; }
+  input, select, textarea { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  header { background:var(--pri); color:#fff; display:flex; align-items:center; gap:24px; padding:0 24px; height:56px; }
+  header h1 { font-size:18px; margin:0; }
+  header nav { display:flex; gap:4px; flex:1; }
+  header nav a { color:#d6ece7; text-decoration:none; padding:8px 14px; border-radius:8px; }
+  header nav a.on { background:rgba(255,255,255,.18); color:#fff; }
+  header .who { font-size:14px; color:#d6ece7; }
+  header .who button { margin-left:8px; background:rgba(255,255,255,.15); padding:6px 10px; }
+  main { max-width:1200px; margin:0 auto; padding:24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--mut); font-weight:600; font-size:13px; }
+  tr.click { cursor:pointer; } tr.click:hover { background:#f8fbfa; }
+  .thumb { width:64px; height:48px; object-fit:cover; border-radius:6px; background:#eee; display:block; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:20px; font-size:12px; background:var(--pri2); color:var(--pri); }
+  .badge.off { background:#f5e3e1; color:var(--red); }
+  .badge.gray { background:#eceeed; color:var(--mut); }
+  .mut { color:var(--mut); font-size:13px; }
+  #login { max-width:360px; margin:12vh auto; }
+  #login input { width:100%; margin-bottom:10px; }
+  #login button { width:100%; padding:10px; }
+  .err { color:var(--red); min-height:20px; font-size:14px; }
+  .info-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px 24px; }
+  .info-grid div b { display:block; font-size:12px; color:var(--mut); font-weight:600; }
+  #map { height:340px; border-radius:10px; }
+  .cat h3 { font-size:15px; margin:18px 0 8px; }
+  .photos { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
+  .ph { border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; }
+  .ph img { width:100%; height:165px; object-fit:cover; display:block; cursor:zoom-in; background:#eee; }
+  .ph .meta { padding:8px 10px; font-size:13px; line-height:1.5; }
+  .ph .meta a { color:var(--pri); }
+  .empty { padding:30px; text-align:center; color:var(--mut); }
+  #lightbox { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:2000; flex-direction:column; gap:10px; }
+  #lightbox img { max-width:94vw; max-height:86vh; }
+  #lightbox div { color:#fff; font-size:14px; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; z-index:1500; }
+  .modal { background:#fff; border-radius:12px; padding:20px; width:380px; }
+  .modal label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+  .modal input, .modal select { width:100%; }
+  .modal .row { justify-content:flex-end; margin-top:16px; }
+  code { background:#eef3f1; padding:2px 6px; border-radius:6px; font-size:15px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="lightbox" onclick="this.style.display='none'"><img><div></div></div>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script>
+const CATS = [];
+let me = null, view = 'sites', mapObj = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDT = s => s ? new Date(s).toLocaleString('th-TH', { dateStyle:'medium', timeStyle:'short' }) : '-';
+const fmtD = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('th-TH', { dateStyle:'medium' }) : '-';
+const fmtDs = s => (s.captureDates && s.captureDates.length ? s.captureDates : [s.captureDate]).map(fmtD).join(', ');
+
+async function api(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { 'Content-Type':'application/json', ...(opt.headers||{}) }, body: opt.body ? JSON.stringify(opt.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && url !== '/api/login') { me = null; renderLogin(); throw new Error(j.error); }
+  if (!r.ok) throw new Error(j.error || 'เกิดข้อผิดพลาด');
+  return j;
+}
+
+function renderLogin() {
+  $('#app').innerHTML = `<div id="login" class="card">
+    <h2 style="margin-top:0;color:var(--pri)">คุณภาพไซต์งาน</h2>
+    <p class="mut">ระบบหลังบ้าน — เข้าสู่ระบบผู้ดูแล</p>
+    <input id="lu" placeholder="ชื่อผู้ใช้" autofocus>
+    <input id="lp" type="password" placeholder="รหัสผ่าน">
+    <div class="err" id="lerr"></div>
+    <button id="lbtn">เข้าสู่ระบบ</button></div>`;
+  const go = async () => {
+    try {
+      const r = await api('/api/login', { method:'POST', body:{ username:$('#lu').value, password:$('#lp').value } });
+      if (r.user.role !== 'admin') { $('#lerr').textContent = 'บัญชีนี้ไม่ใช่ผู้ดูแลระบบ'; return; }
+      me = r.user; route();
+    } catch (e) { $('#lerr').textContent = e.message; }
+  };
+  $('#lbtn').onclick = go;
+  $('#lp').onkeydown = e => e.key === 'Enter' && go();
+}
+
+function shell(content) {
+  $('#app').innerHTML = `<header><h1>คุณภาพไซต์งาน</h1>
+    <nav><a href="#sites" class="${view==='sites'||view==='site'?'on':''}">ไซต์งาน</a><a href="#users" class="${view==='users'?'on':''}">ผู้ใช้งาน</a><a href="#settings" class="${view==='settings'?'on':''}">ตั้งค่า / เชื่อมต่อแอป</a></nav>
+    <span class="who">${esc(me.name)}<button id="logout">ออกจากระบบ</button></span></header><main>${content}</main>`;
+  $('#logout').onclick = async () => { await api('/api/logout', { method:'POST' }).catch(()=>{}); me = null; renderLogin(); };
+}
+
+// ---------- รายการไซต์งาน ----------
+let filters = { q:'', userId:'', from:'', to:'', status:'submitted' };
+async function renderSites() {
+  const users = await api('/api/users');
+  shell(`<div class="card"><div class="row">
+      <input id="fq" class="grow" placeholder="ค้นหา ชื่อไซต์ / รหัส / สรุป" value="${esc(filters.q)}">
+      <select id="fu"><option value="">ผู้ส่งทุกคน</option>${users.map(u=>`<option value="${u.id}" ${filters.userId===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select>
+      <span class="mut">วันที่จับตัวเลข</span><input id="ff" type="date" value="${filters.from}"><span class="mut">ถึง</span><input id="ft" type="date" value="${filters.to}">
+      <select id="fs"><option value="submitted">ส่งแล้ว</option><option value="all" ${filters.status==='all'?'selected':''}>ทั้งหมด (รวมที่ส่งไม่สำเร็จ)</option></select>
+      <a href="/api/export.csv"><button class="sec">ส่งออก Excel (CSV)</button></a>
+    </div></div><div class="card" id="list"><div class="empty">กำลังโหลด...</div></div>`);
+  const reload = async () => {
+    Object.assign(filters, { q:$('#fq').value, userId:$('#fu').value, from:$('#ff').value, to:$('#ft').value, status:$('#fs').value });
+    const p = new URLSearchParams(filters);
+    const list = await api('/api/sites?' + p);
+    $('#list').innerHTML = list.length ? `<table><tr><th></th><th>ชื่อไซต์งาน</th><th>รหัสจับตัวเลข</th><th>วันที่จับตัวเลข</th><th>ผู้ส่ง</th><th>รูป</th><th>Drive</th><th>ส่งเมื่อ</th></tr>
+      ${list.map(s=>`<tr class="click" data-id="${s.id}"><td>${s.thumb?`<img class="thumb" src="${s.thumb}" loading="lazy">`:'<div class="thumb"></div>'}</td>
+      <td><b>${esc(s.siteName)}</b>${s.status!=='submitted'?' <span class="badge gray">ยังส่งไม่สำเร็จ</span>':''}</td><td>${esc(s.code)}</td><td>${fmtDs(s)}</td>
+      <td>${esc(s.user.name)}</td><td>${s.photoCount}</td><td>${s.driveError?'<span class="badge off">รอส่งใหม่</span>':s.driveFolder?'<span class="badge">บันทึกแล้ว</span>':'<span class="badge gray">-</span>'}</td><td class="mut">${fmtDT(s.submittedAt)}</td></tr>`).join('')}</table>
+      <p class="mut">ทั้งหมด ${list.length} ไซต์</p>` : '<div class="empty">ยังไม่มีไซต์งาน</div>';
+    document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => location.hash = 'site/' + tr.dataset.id);
+  };
+  ['#fu','#ff','#ft','#fs'].forEach(s => $(s).onchange = reload);
+  let t; $('#fq').oninput = () => { clearTimeout(t); t = setTimeout(reload, 300); };
+  reload();
+}
+
+// ---------- รายละเอียดไซต์ ----------
+async function renderSite(id) {
+  const s = await api('/api/sites/' + id);
+  const byCat = {};
+  s.photos.forEach(p => (byCat[p.category] = byCat[p.category] || []).push(p));
+  const located = s.photos.filter(p => p.lat != null);
+  const locLabel = p => p.locationSource === 'exif' ? 'พิกัดจากไฟล์รูป' : p.locationSource === 'device-upload' ? 'พิกัดเครื่องขณะเลือกรูป' : 'พิกัด GPS ขณะถ่าย';
+  shell(`<div class="row" style="margin-bottom:12px"><button class="sec" onclick="location.hash='sites'">← กลับ</button><div class="grow"></div>
+      <button class="danger" id="del">ลบไซต์งานนี้</button></div>
+    <div class="card"><h2 style="margin:0 0 14px">${esc(s.siteName)}</h2>
+      <div class="info-grid">
+        <div><b>รหัสจับตัวเลข</b>${esc(s.code)}</div>
+        <div><b>วันที่จับตัวเลข</b>${fmtDs(s)}</div>
+        <div><b>ผู้ส่ง</b>${esc(s.user.name)} <span class="mut">(${esc(s.user.username||'')})</span></div>
+        <div><b>ส่งเมื่อ</b>${fmtDT(s.submittedAt)}</div>
+        <div><b>จำนวนรูป</b>${s.photos.length} รูป (มีพิกัด ${located.length})</div>
+        <div style="grid-column:1/-1"><b>Google Drive</b>${s.driveError ? `<span style="color:var(--red)">ยังส่งไม่สำเร็จ (ระบบจะลองใหม่อัตโนมัติ): ${esc(s.driveError)}</span>` : s.driveFolder ? `บันทึกแล้ว ${s.driveUrl ? `<a href="${esc(s.driveUrl)}" target="_blank">เปิดโฟลเดอร์ใน Drive</a>` : `<code>${esc(s.driveFolder)}</code>`}` : '<span class="mut">ยังไม่ได้บันทึก</span>'}
+          ${s.status==='submitted' ? ' <button class="sec" id="redrive" style="padding:3px 10px;font-size:13px">ส่งไป Drive อีกครั้ง</button>' : ''}</div>
+      </div>
+      <div style="margin-top:14px"><b class="mut" style="font-size:12px">สรุปไซต์งาน</b><div style="white-space:pre-wrap;margin-top:4px">${esc(s.summary) || '<span class="mut">-</span>'}</div></div>
+    </div>
+    ${located.length ? '<div class="card"><div id="map"></div></div>' : ''}
+    <div class="card">${s.categories.map(c => {
+      const ps = (byCat[c.key] || []).sort((a,b)=>a.slot-b.slot);
+      if (!ps.length && !c.required) return '';
+      return `<div class="cat"><h3>${esc(c.label)} <span class="mut">(${ps.length}/${c.slots})</span></h3>
+        <div class="photos">${ps.map(p => `<div class="ph"><img src="${p.url}" loading="lazy" data-cap="${esc(c.label)} รูปที่ ${p.slot+1}">
+          <div class="meta">รูปที่ ${p.slot+1} · ${fmtDT(p.takenAt)}<br>
+          ${p.lat!=null ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}${p.accuracy!=null?` <span class="mut">(±${Math.round(p.accuracy)} ม.)</span>`:''}<br>
+          <span class="mut">${locLabel(p)}</span> · <a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank">เปิดแผนที่</a>` : '<span class="mut">ไม่มีพิกัด</span>'}
+          · <a href="${p.url}" download>ดาวน์โหลด</a></div></div>`).join('') || '<span class="mut">ไม่มีรูป</span>'}</div></div>`;
+    }).join('')}</div>`);
+  $('#del').onclick = async () => {
+    if (!confirm(`ลบไซต์งาน "${s.siteName}" และรูปทั้งหมด? ลบแล้วกู้คืนไม่ได้`)) return;
+    await api('/api/sites/' + id, { method:'DELETE' }); location.hash = 'sites';
+  };
+  if ($('#redrive')) $('#redrive').onclick = async () => {
+    try { const r = await api('/api/sites/' + id + '/drive', { method:'POST' }); if (r.driveError) alert(r.driveError); route(); } catch (e) { alert(e.message); }
+  };
+  document.querySelectorAll('.ph img').forEach(img => img.onclick = () => {
+    const lb = $('#lightbox'); lb.querySelector('img').src = img.src; lb.querySelector('div').textContent = img.dataset.cap; lb.style.display = 'flex';
+  });
+  if (located.length && window.L) {
+    mapObj = L.map('map');
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(mapObj);
+    const pts = located.map(p => {
+      const c = s.categories.find(c => c.key === p.category);
+      L.marker([p.lat, p.lng]).addTo(mapObj).bindPopup(`<b>${esc(c?.label)}</b> รูปที่ ${p.slot+1}<br><img src="${p.url}" style="width:160px;margin-top:4px">`);
+      return [p.lat, p.lng];
+    });
+    mapObj.fitBounds(pts, { maxZoom:18, padding:[30,30] });
+  }
+}
+
+// ---------- ผู้ใช้งาน ----------
+async function renderUsers() {
+  const users = await api('/api/users');
+  shell(`<div class="card"><div class="row"><h2 class="grow" style="margin:0">ผู้ใช้งาน</h2><button id="add">+ สร้างผู้ใช้งาน</button></div></div>
+    <div class="card"><table><tr><th>ชื่อ</th><th>ชื่อผู้ใช้ (ใช้เข้าแอป)</th><th>สิทธิ์</th><th>สถานะ</th><th>ไซต์ที่ส่ง</th><th>สร้างเมื่อ</th><th></th></tr>
+    ${users.map(u => `<tr><td><b>${esc(u.name)}</b></td><td><code>${esc(u.username)}</code></td>
+      <td>${u.role==='admin'?'ผู้ดูแลระบบ':'พนักงานภาคสนาม'}</td>
+      <td>${u.active?'<span class="badge">ใช้งาน</span>':'<span class="badge off">ระงับ</span>'}</td>
+      <td>${u.siteCount}</td><td class="mut">${fmtDT(u.createdAt)}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="sec" data-pw="${u.id}">เปลี่ยนรหัสผ่าน</button>
+      ${u.id!==me.id?`<button class="sec" data-tg="${u.id}" data-a="${u.active?0:1}">${u.active?'ระงับ':'เปิดใช้'}</button> <button class="danger" data-del="${u.id}">ลบ</button>`:''}</td></tr>`).join('')}
+    </table></div>`);
+  $('#add').onclick = () => modal(`<h3 style="margin:0">สร้างผู้ใช้งาน</h3>
+      <label>ชื่อ-นามสกุล</label><input id="mn">
+      <label>ชื่อผู้ใช้ (ภาษาอังกฤษ/ตัวเลข)</label><input id="mu">
+      <label>รหัสผ่าน</label><input id="mp">
+      <label>สิทธิ์</label><select id="mr"><option value="staff">พนักงานภาคสนาม (ใช้แอปมือถือ)</option><option value="admin">ผู้ดูแลระบบ (ใช้หลังบ้าน)</option></select>`,
+    () => api('/api/users', { method:'POST', body:{ name:$('#mn').value, username:$('#mu').value, password:$('#mp').value, role:$('#mr').value } }), renderUsers);
+  document.querySelectorAll('[data-pw]').forEach(b => b.onclick = () => modal(`<h3 style="margin:0">ตั้งรหัสผ่านใหม่</h3><label>รหัสผ่านใหม่</label><input id="mp">`,
+    () => api('/api/users/' + b.dataset.pw, { method:'PUT', body:{ password:$('#mp').value } }), renderUsers));
+  document.querySelectorAll('[data-tg]').forEach(b => b.onclick = async () => { await api('/api/users/' + b.dataset.tg, { method:'PUT', body:{ active: b.dataset.a === '1' } }); renderUsers(); });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('ลบผู้ใช้นี้? ไซต์งานที่เคยส่งจะยังอยู่')) return;
+    await api('/api/users/' + b.dataset.del, { method:'DELETE' }); renderUsers();
+  });
+}
+function modal(html, onSave, after) {
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal">${html}<div class="err" id="merr"></div><div class="row"><button class="sec" id="mc">ยกเลิก</button><button id="ms">บันทึก</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.querySelector('input')?.focus();
+  $('#mc').onclick = () => bg.remove();
+  $('#ms').onclick = async () => { try { await onSave(); bg.remove(); after && after(); } catch (e) { $('#merr').textContent = e.message; } };
+}
+
+// ---------- ตั้งค่า ----------
+async function renderSettings() {
+  const [info, st] = await Promise.all([api('/api/server-info'), api('/api/settings')]);
+  const connected = !!st.gasUrl;
+  shell(`<div class="card"><h2 style="margin-top:0">เชื่อม Google Drive อัตโนมัติ ${connected ? '<span class="badge">เชื่อมต่อแล้ว</span>' : '<span class="badge off">ยังไม่เชื่อมต่อ</span>'}</h2>
+      <p>เมื่อพนักงานกดส่งงาน ระบบจะอัปโหลดเข้าโฟลเดอร์ Drive ให้ทันที: <b>Google Sheet "สรุปไซต์งาน"</b> 1 ไฟล์ (เพิ่มแถวให้อัตโนมัติ) และ <b>โฟลเดอร์ย่อยแยกตามไซต์</b> มีรูปทั้งหมด + รายละเอียด.txt (พิกัดของแต่ละรูป) ถ้าเน็ตหลุด ระบบจะลองส่งใหม่เองทุก 5 นาที</p>
+      ${connected ? `<p>โฟลเดอร์ปลายทาง: <b>${esc(st.gasFolderName)}</b> · <a href="${esc(st.gasFolderUrl)}" target="_blank">เปิดใน Drive</a><br>
+        <span class="mut">ซิงก์ล่าสุด: ${fmtDT(st.lastSyncAt)} · รอส่ง: ${st.pending} ไซต์</span></p>
+        <div class="row"><button class="sec" id="dall">ส่งไซต์ทั้งหมดไป Drive อีกครั้ง</button><button class="danger" id="gdis">ยกเลิกการเชื่อมต่อ</button></div>`
+      : `<p class="mut" style="margin-bottom:14px">ตั้งค่าครั้งเดียว ใช้เวลาประมาณ 3 นาที ทำบนคอมที่ล็อกอิน Google บัญชีที่แก้ไขโฟลเดอร์ปลายทางได้</p>
+      <ol style="line-height:1.9;padding-left:20px">
+        <li>โฟลเดอร์ปลายทาง: <input id="fid" value="${esc(st.folderId)}" style="width:330px"> <button class="sec" id="fsave" style="padding:5px 10px">เปลี่ยน</button></li>
+        <li>เปิด <a href="https://script.google.com/home/projects/create" target="_blank"><b>script.google.com → โปรเจกต์ใหม่</b></a> ลบโค้ดเดิมออกให้หมด แล้ววางโค้ดนี้ <button id="copy" style="padding:5px 12px">คัดลอกโค้ด</button>
+          <textarea id="gs" readonly style="width:100%;height:110px;font:12px monospace;margin-top:6px"></textarea></li>
+        <li>กดปุ่ม <b>ทำให้ใช้งานได้ (Deploy)</b> → <b>การทำให้ใช้งานได้รายการใหม่</b> → รูปเฟือง เลือก <b>เว็บแอป</b><br>
+          ตั้ง <b>เรียกใช้ในฐานะ: ฉัน</b> และ <b>ผู้ที่มีสิทธิ์เข้าถึง: ทุกคน</b> → กด <b>ทำให้ใช้งานได้</b> → <b>ให้สิทธิ์เข้าถึง</b> แล้วเลือกบัญชี Google<br>
+          <span class="mut">(ถ้าขึ้นว่า "Google ยังไม่ได้ยืนยันแอปนี้" ให้กด ขั้นสูง → ไปที่โปรเจกต์ (ไม่ปลอดภัย) → อนุญาต — เพราะเป็นสคริปต์ที่คุณสร้างเอง)</span></li>
+        <li>คัดลอก <b>URL ของเว็บแอป</b> (ลงท้ายด้วย /exec) มาวางที่นี่แล้วกดเชื่อมต่อ:
+          <div class="row" style="margin-top:6px"><input id="gurl" class="grow" placeholder="https://script.google.com/macros/s/.../exec"><button id="gsave">เชื่อมต่อ</button></div></li>
+      </ol>`}
+      <div class="err" id="derr"></div>
+      <details style="margin-top:10px"><summary class="mut" style="cursor:pointer">ตัวเลือกเพิ่มเติม: บันทึกสำเนาลงโฟลเดอร์ในเครื่องด้วย</summary>
+        <p class="mut">ใส่ที่อยู่โฟลเดอร์ในคอม (เช่น D:\\\\สำรองไซต์งาน) ระบบจะเก็บสำเนา + สรุปไซต์งาน.xlsx ไว้ด้วย เว้นว่างถ้าไม่ต้องการ</p>
+        <div class="row"><input id="df" class="grow" value="${esc(st.driveFolder || '')}"><button class="sec" id="dsave">บันทึก</button></div>
+        ${st.summaryError ? `<p style="color:var(--red);font-size:13px">สร้างไฟล์สรุปในเครื่องไม่ได้: ${esc(st.summaryError)}</p>` : ''}
+      </details>
+    </div>
+    <div class="card"><h2 style="margin-top:0">เชื่อมต่อแอปมือถือ</h2>
+      <p>ในแอป <b>คุณภาพไซต์งาน</b> บนมือถือ ให้กรอก "ที่อยู่เซิร์ฟเวอร์" เป็นค่าใดค่าหนึ่งด้านล่าง (มือถือต้องต่อ Wi-Fi วงเดียวกับคอมเครื่องนี้):</p>
+      ${info.addresses.map(a => `<p><code>${esc(a)}</code></p>`).join('') || '<p class="mut">ไม่พบการเชื่อมต่อเครือข่าย</p>'}
+      <p class="mut">ถ้าเชื่อมไม่ได้ ให้อนุญาตโปรแกรมนี้ใน Windows Firewall (กด "อนุญาต" ตอนเปิดโปรแกรมครั้งแรก)<br>ข้อมูลและรูปทั้งหมดเก็บที่: ${esc(info.dataDir)}</p></div>
+    <div class="card" style="max-width:420px"><h3 style="margin-top:0">เปลี่ยนรหัสผ่านของฉัน</h3>
+      <input id="o1" type="password" placeholder="รหัสผ่านเดิม" style="width:100%;margin-bottom:8px">
+      <input id="o2" type="password" placeholder="รหัสผ่านใหม่" style="width:100%;margin-bottom:8px">
+      <div class="err" id="perr"></div><button id="psave">บันทึก</button></div>`);
+  const msg = (t, ok) => { $('#derr').style.color = ok ? 'var(--pri)' : ''; $('#derr').textContent = t; };
+  const put = async (body, okText) => { try { await api('/api/settings', { method:'PUT', body }); msg(okText, true); setTimeout(renderSettings, 900); } catch (e) { msg(e.message); } };
+  if (!connected) {
+    fetch('/api/drive/script').then(r => r.text()).then(t => $('#gs').value = t);
+    $('#copy').onclick = async () => { $('#gs').select(); try { await navigator.clipboard.writeText($('#gs').value); } catch { document.execCommand('copy'); } $('#copy').textContent = 'คัดลอกแล้ว ✓'; };
+    $('#fsave').onclick = () => put({ folderId: $('#fid').value }, 'เปลี่ยนโฟลเดอร์แล้ว — คัดลอกโค้ดใหม่อีกครั้ง');
+    $('#gsave').onclick = async () => { $('#gsave').disabled = true; msg('กำลังทดสอบการเชื่อมต่อ...', true); await put({ gasUrl: $('#gurl').value }, 'เชื่อมต่อสำเร็จ!'); $('#gsave').disabled = false; };
+  } else {
+    $('#gdis').onclick = () => confirm('ยกเลิกการเชื่อมต่อ Google Drive? งานที่ส่งเข้ามาหลังจากนี้จะไม่ถูกบันทึกลง Drive') && put({ gasUrl: '' }, 'ยกเลิกแล้ว');
+    $('#dall').onclick = async () => {
+      if (!confirm('ส่งทุกไซต์ไป Drive ใหม่ทั้งหมด? (ไฟล์เดิมในโฟลเดอร์ไซต์จะถูกแทนที่)')) return;
+      $('#dall').disabled = true; msg('กำลังส่ง... อาจใช้เวลาหลายนาทีถ้ามีหลายไซต์', true);
+      try { const r = await api('/api/drive/export-all', { method:'POST' }); msg(`ส่งสำเร็จ ${r.ok} ไซต์${r.fail ? `, ไม่สำเร็จ ${r.fail} (จะลองใหม่อัตโนมัติ)` : ''}`, !r.fail); }
+      catch (e) { msg(e.message); }
+      $('#dall').disabled = false;
+    };
+  }
+  $('#dsave').onclick = () => put({ driveFolder: $('#df').value }, 'บันทึกแล้ว');
+  $('#psave').onclick = async () => {
+    try { await api('/api/me/password', { method:'POST', body:{ oldPassword:$('#o1').value, newPassword:$('#o2').value } }); $('#perr').style.color='var(--pri)'; $('#perr').textContent = 'เปลี่ยนรหัสผ่านแล้ว'; }
+    catch (e) { $('#perr').style.color=''; $('#perr').textContent = e.message; }
+  };
+}
+
+async function route() {
+  if (!me) return renderLogin();
+  if (mapObj) { mapObj.remove(); mapObj = null; }
+  const h = location.hash.slice(1) || 'sites';
+  try {
+    if (h.startsWith('site/')) { view = 'site'; await renderSite(h.slice(5)); }
+    else if (h === 'users') { view = 'users'; await renderUsers(); }
+    else if (h === 'settings') { view = 'settings'; await renderSettings(); }
+    else { view = 'sites'; await renderSites(); }
+  } catch (e) { if (me) shell(`<div class="card empty">${esc(e.message)}</div>`); }
+}
+window.onhashchange = route;
+api('/api/me').then(u => { if (u.role === 'admin') { me = u; } route(); }).catch(() => {});
+</script>
+</body>
+</html>

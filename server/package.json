@@ -1,0 +1,16 @@
+{
+  "name": "site-quality-server",
+  "version": "1.0.0",
+  "description": "ระบบหลังบ้าน คุณภาพไซต์งาน",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build-exe": "sh build-exe.sh"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "exceljs": "^4.4.0",
+    "express": "^4.22.3",
+    "leaflet": "^1.9.4"
+  }
+}
