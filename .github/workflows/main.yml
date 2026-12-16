@@ -11,6 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Use newest app files
+        run: |
+          for f in app.js config.js index.html style.css; do
+            if [ -f "$f" ]; then cp "$f" "mobile/www/$f"; echo "copied $f"; fi
+          done
+          grep -q "createSite" mobile/www/app.js || (echo "app.js is old version" && exit 1)
+          grep -q "config.js" mobile/www/index.html || (echo "index.html is old version" && exit 1)
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
